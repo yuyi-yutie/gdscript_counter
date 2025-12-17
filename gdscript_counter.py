@@ -111,36 +111,67 @@ class GDScriptLineCounter:
         
         return gd_files
     
+    def find_project_root(self, start_dir=None):
+        """智能查找 Godot 项目根目录"""
+        if start_dir is None:
+            start_dir = os.path.dirname(os.path.abspath(__file__))
+        
+        current_dir = Path(start_dir).resolve()
+        
+        # 在当前目录及其父目录中查找 project.godot
+        while current_dir != current_dir.parent:  # 直到根目录
+            project_file = current_dir / 'project.godot'
+            if project_file.exists():
+                print(f"✅ 在 {current_dir} 找到 project.godot")
+                return str(current_dir)
+            
+            # 如果没有找到，检查是否有 .gd 文件
+            gd_files = list(current_dir.glob('**/*.gd'))
+            if gd_files and len(gd_files) > 0:
+                print(f"✅ 在 {current_dir} 找到 GDScript 文件，设为项目根目录")
+                return str(current_dir)
+            
+            # 向上级目录查找
+            current_dir = current_dir.parent
+        
+        # 如果都没找到，返回脚本所在目录
+        print(f"⚠️  未找到明确的项目根目录，使用: {start_dir}")
+        return start_dir
+    
     def scan_project(self, project_dir=None):
         """扫描整个项目"""
         if project_dir is None:
-            project_dir = os.getcwd()
+            # 智能查找项目根目录
+            project_dir = self.find_project_root()
+        else:
+            project_dir = os.path.abspath(project_dir)
         
-        project_dir = os.path.abspath(project_dir)
+        print("\n" + "=" * 70)
+        print("🎮 GDScript 脚本行数统计工具")
+        print("=" * 70)
+        print(f"📂 项目目录: {project_dir}")
         
         if not os.path.exists(project_dir):
             print(f"❌ 目录不存在: {project_dir}")
             return False
-        
-        print("=" * 70)
-        print("🎮 GDScript 脚本行数统计工具")
-        print("=" * 70)
-        
-        # 查找 project.godot 文件来确认是 Godot 项目
-        project_file = os.path.join(project_dir, 'project.godot')
-        if os.path.exists(project_file):
-            print(f"✅ 识别为 Godot 项目: {project_file}")
-        else:
-            print(f"⚠️  未找到 project.godot，可能不是 Godot 项目根目录")
-            response = input("是否继续扫描？(y/n): ").lower()
-            if response != 'y':
-                return False
         
         # 查找所有 .gd 文件
         gd_files = self.find_gdscript_files(project_dir)
         
         if not gd_files:
             print("❌ 未找到任何 .gd 文件！")
+            print(f"请确保将脚本放在 Godot 项目目录下，当前目录: {project_dir}")
+            
+            # 显示当前目录的内容
+            print("\n当前目录内容:")
+            try:
+                for item in os.listdir(project_dir)[:10]:  # 只显示前10个
+                    print(f"  - {item}")
+                if len(os.listdir(project_dir)) > 10:
+                    print(f"  ... 还有 {len(os.listdir(project_dir)) - 10} 个文件/文件夹")
+            except:
+                pass
+                
             return False
         
         print(f"✅ 找到 {len(gd_files)} 个 GDScript 文件")
@@ -161,7 +192,11 @@ class GDScriptLineCounter:
         
         # 统计每个文件
         for i, file_path in enumerate(gd_files, 1):
-            relative_path = file_path.relative_to(project_dir)
+            try:
+                relative_path = file_path.relative_to(project_dir)
+            except ValueError:
+                relative_path = file_path
+            
             stats = self.count_lines_in_file(file_path)
             
             if stats:
@@ -345,12 +380,18 @@ class GDScriptLineCounter:
 
 def main():
     """主函数"""
+    print("正在启动 GDScript 行数统计工具...")
+    
+    # 自动检测最佳的项目目录
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    print(f"📜 脚本位置: {script_dir}")
+    
     parser = argparse.ArgumentParser(description='GDScript 脚本行数统计工具')
-    parser.add_argument('-d', '--dir', help='指定要扫描的目录（默认为当前目录）')
+    parser.add_argument('-d', '--dir', help='指定要扫描的目录（默认为脚本所在目录）')
     parser.add_argument('-e', '--exclude', nargs='+', help='要排除的目录（用空格分隔）')
     parser.add_argument('--csv', action='store_true', help='导出 CSV 文件')
     parser.add_argument('--no-report', action='store_true', help='不生成文本报告')
-    parser.add_argument('--simple', action='store_true', help='使用简单统计模式（不区分带注释的代码）')
+    parser.add_argument('--auto', action='store_true', help='自动模式，不询问直接扫描')
     
     args = parser.parse_args()
     
@@ -362,7 +403,20 @@ def main():
         counter.exclude_dirs.update(args.exclude)
     
     # 确定扫描目录
-    scan_dir = args.dir if args.dir else os.getcwd()
+    if args.dir:
+        scan_dir = os.path.abspath(args.dir)
+    else:
+        # 使用脚本所在目录
+        scan_dir = script_dir
+    
+    print(f"📂 扫描目录: {scan_dir}")
+    
+    # 检查目录是否存在
+    if not os.path.exists(scan_dir):
+        print(f"❌ 目录不存在: {scan_dir}")
+        if os.name == 'nt':
+            input("\n按 Enter 键退出...")
+        sys.exit(1)
     
     # 执行扫描
     start_time = time.time()
