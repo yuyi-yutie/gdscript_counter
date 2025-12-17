@@ -1,0 +1,2 @@
+# gdscript_counter
+一个用于统计godot项目中代码行数的工具
